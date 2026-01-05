@@ -164,3 +164,73 @@ $$\int_0^1 \frac{4.0}{1 + x^2} \,dx = \pi$$
 - we can use padding to get around false sharing. 
 - code in `Module_2/2.comp.c`
 
+# Syncronization
+- With padding we are able to solve the issue of False sharing but now our code becomes architecture dependent which we want to avoid.
+- to avoid that we remove the partial sum array completely and introduce the concept of syncronization.
+
+## Two types of syncronization
+1. **Barrier** : Each thread waits at barrier until all the other threads arrive
+2. **Mutual Exclusion** : A block of code which only a single thread can access at an instant.
+
+## High Level Syncronization
+1. **Barrier**
+```c
+#pragma omp parallel
+{
+    int id = omp_get_thread_num();
+    A[id] = big_cal1(id);
+    #pragma omp barrier
+    {
+        B[id] = big_calc2(id, A);
+    }
+}
+``` 
+- Barrier is normally used for a block of code which requires completion of some previous calculation/step.
+- run `Module_3/1_barrier.c`
+
+2. **Critical**
+- Critical exclusion is used to implement mutual exclusion
+- Whenever you create a critical section, it creates a block of code which is only accessible to single thread at a time.
+- This is mostly used for variables where race condition may occur.
+
+```c
+float res
+#pragma omp parallel
+{
+    float sum;
+    int tid,
+    for(int i, i < V; i++){
+        int B;
+        //Do something
+
+    }
+
+    #pragma omp critical
+    res += doSomethingElse(B);
+}
+```
+- run `Module_3/2_critical.c`
+- Do remember critical section takes a lot of time as it makes the other threads wait. so we need to make sure that critical section is not accessed every few miliseconds.
+
+3. **Atomic**
+- most of the race condition occurs due to statements which are executed in multiple cycles and they interleave between these cycle without commiting to the data.
+- on the core level what atomic does is makes sure that these atomic statement are executed from start to end
+- it is similar to critical section but for a single statement.
+
+![Image not Found](Assets/image9.png)
+```c
+int X = 0;
+#pragma omp parallel
+{
+    double tmp, B;
+    B = DOIT();
+    tmp = big_ugly(B);
+
+    #pragma omp atomic
+        X += tmp
+}
+```
+## Exercise to change the code in `Module_2/1.parallel_int.c`
+- change it so it does not have race condition and false sharing without using padding
+
+- code in `Module_3/3.parallel_int.c`
