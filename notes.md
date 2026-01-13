@@ -234,3 +234,60 @@ int X = 0;
 - change it so it does not have race condition and false sharing without using padding
 
 - code in `Module_3/3.parallel_int.c`
+
+# Work Sharing
+- Work sharing is a concept in parallel programming where the total work of a program is divided among multiple threads or processes, so they can execute different parts of the same task concurrently.
+
+## Work sharing construct
+- It is the language-level directive or construct used in parallel programming that divides a block of work among threads.
+- Common work sharing construct
+    * **Loop Construct**
+    * **Sections/section constructs**
+    * **Single Construct**
+    * **Task Construct**
+
+### 1) Loop Construct
+- Divides the loop iterations among threads.
+- Really useful
+```c
+#pragma omp parallel
+{
+    #pragma omp for
+        for(int i = 0; i < N; i++){
+            do_something(i);
+        }
+}
+```
+- here we dont have to worry about what is the ID of the thread, how many threads there are, etc etc it is all done for us.
+- run code `Module_3/4_for.c`, this code adds a and b parallely using for construct
+- This cod may look like that it suffers from false sharing but, it does not as 
+    * A cache line is 64 bytes i.e 16 integer value per cache line
+    * by default OpenMp use `shedule(static)`
+    * this give each thread 62500 contigous elements. `250000 / 4`
+    ```c
+    Thread 0 → c[0 ... 62499]
+    Thread 1 → c[62500 ... 124999]
+    Thread 2 → c[125000 ... 187499]
+    Thread 3 → c[187500 ... 249999]
+    ```
+    * Hence only edge elements are shared. i.e not False sharing
+    * but if we did something like
+    ```c
+    #pragma omp for schedule(static,1)
+    ```
+    * This will cause interleaving as now we are scheduling each thread 1 single contigous element at a time hence resulting in False sharing
+
+- Conclusion
+    * dont use parallel for very small arrays. specifically
+    ```c
+    ARR_SIZE <= cache_line_size / sizeof(int)
+    ```
+
+    * Be careful when using struct(common victim of false sharing)
+    ```c
+    struct {
+    int x;
+    int y;
+    };
+    ```
+### 2) 
