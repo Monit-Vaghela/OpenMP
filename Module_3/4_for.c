@@ -2,7 +2,7 @@
 #include <omp.h>
 
 #define NUM_THREADS 4
-#define ARR_SIZE 250000
+#define ARR_SIZE 10
 
 int main(){
     static int a[ARR_SIZE];
@@ -18,6 +18,8 @@ int main(){
     {
         #pragma omp for
         for(int i = 0; i < ARR_SIZE; i++){
+            int ID = omp_get_thread_num();
+            printf("Thread Id -> %d is running index %d\n", ID, i);
             c[i] = a[i] + b[i];
         }
     }

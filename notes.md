@@ -62,6 +62,7 @@ $$
  #pragma omp construct [clause[claues] ....]
  ```
 
+
     
 ### General Syntax breakdown
 1. `#pragma`: 
@@ -276,7 +277,29 @@ int X = 0;
     #pragma omp for schedule(static,1)
     ```
     * This will cause interleaving as now we are scheduling each thread 1 single contigous element at a time hence resulting in False sharing
+- `Schedule` : This construct tells the compiler how to map the loop iterations to the threads, i.e what work each thread will get. [IMP: as these files are added later, the notes for them are in the code itself]
 
+| Type     | What it does  | code |
+|----------|---------------|------|
+| Static   | It divides the work based on chunk sizes | `Module_3.5/static.c` (Later i add staticPlot.cpp to compare chunksize effect on speedup) |
+| Dynamic | Now the iterations are pushed into a global queue, and each thread picks of from the global queue to some iteration | `Module 3.5/dynamic.cpp` |
+
+#### a) Static
+- From the image below we can see that even though chunkSize is small we will get ok ok speedup
+- But as chunksize starts getting in the later 75% size speedUp decreases
+- Speed up is good and consistent in the middle part.
+- if you can see, this data is affected by the number of threads as well.
+- So it is important to find the perfect balance between number of threads and total iteration
+
+![Image not Found](Assets/image10.png)
+
+#### b) dynamic
+- Dynamic is difficult to manage with SIMD type of code as it incurs a lot of overhead
+- below is the plot of it
+- If you comapre dynamic and static performance, It will be observed that dynamic is better
+- But IT IS DIFFICULT TO CONTROL.
+
+![Image not Found](Assets/image11.png)
 - Conclusion
     * dont use parallel for very small arrays. specifically
     ```c
