@@ -277,12 +277,33 @@ int X = 0;
     #pragma omp for schedule(static,1)
     ```
     * This will cause interleaving as now we are scheduling each thread 1 single contigous element at a time hence resulting in False sharing
-- `Schedule` : This construct tells the compiler how to map the loop iterations to the threads, i.e what work each thread will get. [IMP: as these files are added later, the notes for them are in the code itself]
+- Conclusion
+    * dont use parallel for very small arrays. specifically
+    ```c
+    ARR_SIZE <= cache_line_size / sizeof(int)
+    ```
+
+    * Be careful when using struct(common victim of false sharing)
+    ```c
+    struct {
+    int x;
+    int y;
+    };
+    ```
+- Fun thing about for construct is that if we have multiple parallel section with for loops then openmp make sure each section gets the same number of iteration in same manner also across parallel block it works
+- code in `Module_3/5_fun.c`
+- do change the scheduling type to see if it makes any difference
+- conclusion : if any `dynamic` then it wont be same
+
+### 2) `Schedule` : This construct tells the compiler how to map the loop iterations to the threads, i.e what work each thread will get. [IMP: as these files are added later, the notes for them are in the code itself also the codes from now will be in cpp]
 
 | Type     | What it does  | code |
 |----------|---------------|------|
 | Static   | It divides the work based on chunk sizes | `Module_3.5/static.c` (Later i add staticPlot.cpp to compare chunksize effect on speedup) |
 | Dynamic | Now the iterations are pushed into a global queue, and each thread picks of from the global queue to some iteration | `Module 3.5/dynamic.cpp` |
+| Guided | Best of both worlds, it start of with big chunk but overtime decrease the chunk size to either 1 or the given chunksize | `No code` |
+| Runtime | Mostly used for testing, you can define some runtime env so we can select the type of scheduling at runtime | `No code` |
+| Auto | compiler decides what is best | `No code` |
 
 #### a) Static
 - From the image below we can see that even though chunkSize is small we will get ok ok speedup
@@ -298,19 +319,160 @@ int X = 0;
 - below is the plot of it
 - If you comapre dynamic and static performance, It will be observed that dynamic is better
 - But IT IS DIFFICULT TO CONTROL.
-
+- code in `Module 3.5/stvsdy.cpp` explains where static is better and where dynamic is better. !!!WARINING THE CODE HAS 3 ARRAYS OF size 10^9 WHIHC YOUR PC MAY NOT TO BE ABLE TO HANDLE
 ![Image not Found](Assets/image11.png)
-- Conclusion
-    * dont use parallel for very small arrays. specifically
-    ```c
-    ARR_SIZE <= cache_line_size / sizeof(int)
-    ```
 
-    * Be careful when using struct(common victim of false sharing)
-    ```c
-    struct {
-    int x;
-    int y;
-    };
-    ```
-### 2) 
+### 3) Reduction
+- basically does what ever we did with aggregation of localSum automatically
+- it creates a local copy of the global variable for each thread and then add them in critical/atomic section at the end
+- it just does it highly efficiently
+- you can create your own function of reduction to tell openMp how to perform this reduction
+- codes are in `Module_4`
+
+# Implied barriers v/s explicit ones
+- in openMp there are some constructs which has implied barries, i.e end of their section every thread must wait to finish
+    * `#pragma omp parallel` **IMP NOTE: this can never be turned off**
+    * `#pragma omp for` - can be turned off using `nowait`
+    * `#pragma omp sections`
+- we need to be very care ful knowing which construct has an implied barrier and which does not.
+
+- `master` does need barrier, basically master block says that only the master thread will run this code
+- `single` does not, basically says any thread can run this code, but only one will.
+
+# Locks in OpenMP
+- Locks are synchronization mechanisms that provide more fine-grained control than critical sections
+- They allow you to protect shared resources by ensuring only one thread can access them at a time
+- Unlike critical sections (which are anonymous), locks are named objects that you can pass around and manage explicitly
+
+## Why use Locks?
+- More flexible than `#pragma omp critical`
+- You can have multiple different locks protecting different resources
+- Useful when you need to lock/unlock in different parts of code
+- Can check if a lock is available without blocking (using `test_lock`)
+
+## Basic Algorithm for using Locks
+```
+1. Declare a lock variable
+2. Initialize the lock before parallel region
+3. In parallel region:
+   - Acquire the lock (set_lock)
+   - Access/modify shared resource
+   - Release the lock (unset_lock)
+4. After parallel region, destroy the lock
+```
+
+## Lock Functions in OpenMP
+
+### 1) `omp_init_lock()`
+- **Purpose**: Initialize a lock before use
+- **When to use**: Must be called before the lock can be used, typically before the parallel region
+- **Syntax**:
+```c
+omp_lock_t my_lock;
+omp_init_lock(&my_lock);
+```
+
+### 2) `omp_set_lock()`
+- **Purpose**: Acquire/lock the lock (blocks if lock is already held by another thread)
+- **When to use**: Before accessing the shared resource you want to protect
+- **Syntax**:
+```c
+omp_set_lock(&my_lock);
+// Critical section - only one thread at a time
+omp_unset_lock(&my_lock);
+```
+- **Behavior**: If lock is available → thread acquires it and continues. If lock is held by another thread → calling thread waits (blocks) until lock is released
+
+### 3) `omp_unset_lock()`
+- **Purpose**: Release/unlock the lock
+- **When to use**: After you're done accessing the shared resource
+- **Syntax**:
+```c
+omp_set_lock(&my_lock);
+// Do work with shared data
+omp_unset_lock(&my_lock);
+```
+- **Important**: Only the thread that acquired the lock can release it
+
+### 4) `omp_destroy_lock()`
+- **Purpose**: Clean up and destroy the lock
+- **When to use**: After all parallel work is done and lock is no longer needed
+- **Syntax**:
+```c
+omp_destroy_lock(&my_lock);
+```
+- **Important**: Must be called after lock is no longer in use to free resources
+
+### 5) `omp_test_lock()`
+- **Purpose**: Try to acquire the lock without blocking
+- **When to use**: When you want to check if lock is available and do something else if it's not
+- **Syntax**:
+```c
+if(omp_test_lock(&my_lock)) {
+    // Lock was available and is now acquired
+    // Do work
+    omp_unset_lock(&my_lock);
+} else {
+    // Lock was not available
+    // Do alternative work
+}
+```
+- **Returns**: Non-zero (true) if lock was acquired, 0 (false) if lock was already held
+- **Behavior**: Non-blocking - returns immediately whether or not lock was acquired
+
+## Example Usage
+```c
+#include <omp.h>
+#include <stdio.h>
+
+omp_lock_t writelock;
+
+int main() {
+    int counter = 0;
+    
+    // Step 1: Initialize lock
+    omp_init_lock(&writelock);
+    
+    // Step 2: Use lock in parallel region
+    #pragma omp parallel num_threads(4)
+    {
+        for(int i = 0; i < 1000; i++) {
+            // Step 3: Acquire lock
+            omp_set_lock(&writelock);
+            counter++;
+            // Step 4: Release lock
+            omp_unset_lock(&writelock);
+        }
+    }
+    
+    // Step 5: Destroy lock
+    omp_destroy_lock(&writelock);
+    
+    printf("Counter = %d\n", counter);
+    return 0;
+}
+```
+
+## Lock vs Critical Section
+- **Critical Section**: Anonymous, compiler manages it
+```c
+#pragma omp critical
+{
+    counter++;
+}
+```
+
+- **Locks**: Named, you manage it explicitly
+```c
+omp_set_lock(&my_lock);
+counter++;
+omp_unset_lock(&my_lock);
+```
+
+## When to use Locks over Critical?
+1. When you need multiple different protected regions (multiple locks for different data)
+2. When you need to pass the lock to functions
+3. When you want to try acquiring without blocking (`test_lock`)
+4. When you need more control over lock lifetime
+
+- code in `Module_5/lock.cpp`
